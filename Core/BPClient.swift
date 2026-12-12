@@ -8,6 +8,11 @@ enum ConnectionState: Equatable {
 
 enum MeasurementState: Equatable {
     case idle, checkingBattery, measuring(Int, Int), waiting(Int, Int, Int), failed(String)
+
+    var requiresReconnect: Bool {
+        if case .failed = self { return true }
+        return false
+    }
 }
 
 enum ControlCommand: Equatable {
@@ -46,6 +51,14 @@ final class BPClient: NSObject, ObservableObject {
 
     var isConnected: Bool { connectionState == .preparing || connectionState == .ready }
     var canMeasure: Bool { connectionState == .ready && measurementState == .idle }
+    var canRetryConnection: Bool {
+        Self.canRetryConnection(connection: connectionState, measurement: measurementState)
+    }
+
+    static func canRetryConnection(connection: ConnectionState, measurement: MeasurementState) -> Bool {
+        let connected = connection == .preparing || connection == .ready
+        return !connected || measurement.requiresReconnect
+    }
     var isMeasuring: Bool {
         switch measurementState { case .idle, .failed: false; default: true }
     }
@@ -104,7 +117,11 @@ final class BPClient: NSObject, ObservableObject {
 #endif
     }
 
-    override init() {
+    override convenience init() {
+        self.init(makeCentral: { CBCentralManager(delegate: $0, queue: .main) })
+    }
+
+    init(makeCentral: (CBCentralManagerDelegate) -> CBCentralManager?) {
         super.init()
         if let screenshotState {
             connectionState = .ready
@@ -122,21 +139,18 @@ final class BPClient: NSObject, ObservableObject {
             }
             return
         }
-        central = CBCentralManager(delegate: self, queue: .main)
+        central = makeCentral(self)
     }
 
     func startConnect(timeout: TimeInterval = 30) {
         if screenshotState != nil { return }
-        guard central.state == .poweredOn else { connectionState = .unavailable; return }
+        guard let central, central.state == .poweredOn else { connectionState = .unavailable; return }
         let previousPeripheral = peripheral
-        endSession(sendCancel: false, result: .idle, keepReading: true)
         if let previousPeripheral {
             central.cancelPeripheralConnection(previousPeripheral)
         }
-        clearDevice()
-        connectionID = UUID()
+        prepareForConnection()
         let id = connectionID
-        connectionState = .searching
         central.scanForPeripherals(withServices: [bpsService])
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.connectionID == id, self.connectionState != .ready else { return }
@@ -270,7 +284,15 @@ final class BPClient: NSObject, ObservableObject {
         tick()
     }
 
-    private func endSession(sendCancel: Bool, result: MeasurementState, keepReading: Bool) {
+    // Reconnection clears the failed session and stale battery data before readiness is rebuilt.
+    func prepareForConnection() {
+        endSession(sendCancel: false, result: .idle, keepReading: true)
+        clearDevice()
+        connectionID = UUID()
+        connectionState = .searching
+    }
+
+    func endSession(sendCancel: Bool, result: MeasurementState, keepReading: Bool) {
         sessionID = UUID()
         [finalizeTask, watchdogTask, countdownTask, batteryFallbackTask].forEach { $0?.cancel() }
         finalizeTask = nil; watchdogTask = nil; countdownTask = nil; batteryFallbackTask = nil
@@ -300,7 +322,7 @@ final class BPClient: NSObject, ObservableObject {
         connectionState = .ready
     }
 
-    private func updateBattery(_ level: Int) {
+    func updateBattery(_ level: Int) {
         guard (0...100).contains(level) else { return }
         batteryLevelPct = level
         batteryStatusLine = level <= 10 ? "Battery: \(level)% (Critical)" :
@@ -325,6 +347,12 @@ final class BPClient: NSObject, ObservableObject {
 
     static func sessionReadingCount(configuredCount: Int, guest: Bool) -> Int {
         guest ? 1 : min(max(configuredCount, 1), 3)
+    }
+
+    func handleControlWriteError(_ error: Error, command: ControlCommand?) {
+        let message = command == .start ? recoveryMessage(error) :
+            "The cuff may not have stopped cleanly. Reconnect before measuring again."
+        endSession(sendCancel: false, result: .failed(message), keepReading: true)
     }
 
     private func recoveryMessage(_ error: Error) -> String {
@@ -410,11 +438,7 @@ extension BPClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency CB
         guard p == peripheral, characteristic.uuid == control else { return }
         let command = controlWrites.next()
         guard let error else { return }
-        if command == .start {
-            endSession(sendCancel: false, result: .failed(recoveryMessage(error)), keepReading: true)
-        } else {
-            measurementState = .failed("The cuff may not have stopped cleanly. Reconnect before measuring again.")
-        }
+        handleControlWriteError(error, command: command)
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {

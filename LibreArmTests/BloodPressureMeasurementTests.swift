@@ -1,6 +1,7 @@
 import XCTest
 import HealthKit
 import CoreBluetooth
+import UIKit
 @testable import LibreArm
 
 final class BloodPressureMeasurementTests: XCTestCase {
@@ -121,6 +122,59 @@ final class BloodPressureMeasurementTests: XCTestCase {
     func testGuestSessionAlwaysUsesOneReadingWithoutChangingOwnerCount() {
         XCTAssertEqual(BPClient.sessionReadingCount(configuredCount: 3, guest: true), 1)
         XCTAssertEqual(BPClient.sessionReadingCount(configuredCount: 3, guest: false), 3)
+    }
+}
+
+@MainActor
+final class MeasurementRecoveryTests: XCTestCase {
+    func testConnectedFailureOffersReconnectWithoutAllowingMeasurement() {
+        XCTAssertTrue(BPClient.canRetryConnection(connection: .ready, measurement: .failed("Incomplete result")))
+        XCTAssertTrue(BPClient.canRetryConnection(connection: .preparing, measurement: .failed("Command failed")))
+        XCTAssertFalse(BPClient.canRetryConnection(connection: .ready, measurement: .idle))
+        XCTAssertFalse(BPClient.canRetryConnection(connection: .ready, measurement: .measuring(1, 3)))
+        XCTAssertTrue(BPClient.canRetryConnection(connection: .disconnected, measurement: .idle))
+
+        let client = BPClient(makeCentral: { _ in nil })
+        client.endSession(sendCancel: false, result: .failed("Incomplete result"), keepReading: false)
+        XCTAssertTrue(client.canRetryConnection)
+        XCTAssertFalse(client.canMeasure)
+        XCTAssertFalse(client.isMeasuring)
+    }
+
+    func testFreshBatteryDoesNotBypassFailedSessionAndReconnectClearsCachedBattery() {
+        let client = BPClient(makeCentral: { _ in nil })
+        client.updateBattery(5)
+        client.endSession(sendCancel: false, result: .failed("Battery critical"), keepReading: false)
+        client.updateBattery(100)
+        XCTAssertEqual(client.batteryLevelPct, 100)
+        XCTAssertTrue(client.measurementState.requiresReconnect)
+        XCTAssertFalse(client.canMeasure)
+
+        client.prepareForConnection()
+        XCTAssertEqual(client.measurementState, .idle)
+        XCTAssertEqual(client.connectionState, .searching)
+        XCTAssertNil(client.batteryLevelPct)
+        XCTAssertFalse(client.canMeasure, "Discovery and notification readiness must complete before Start is available")
+    }
+
+    func testFailedCancelEndsSessionAndCannotPublishAReading() {
+        let client = BPClient(makeCentral: { _ in nil })
+        var finalReadingCount = 0
+        client.onFinalReading = { _, _ in finalReadingCount += 1 }
+        client.endSession(sendCancel: false, result: .waiting(1, 3, 30), keepReading: true)
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        client.handleControlWriteError(NSError(domain: "RecoveryTests", code: 1), command: .cancel)
+        XCTAssertFalse(client.isMeasuring)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        XCTAssertTrue(client.measurementState.requiresReconnect)
+        XCTAssertFalse(client.canMeasure)
+        XCTAssertFalse(BPClient.acceptsMeasurement(in: client.measurementState))
+        XCTAssertEqual(finalReadingCount, 0)
+        XCTAssertTrue(client.status.contains("may not have stopped cleanly"))
+
+        client.prepareForConnection()
+        XCTAssertEqual(client.measurementState, .idle)
     }
 }
 

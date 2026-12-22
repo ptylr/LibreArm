@@ -22,11 +22,17 @@ LibreArm is a free, open-source iPhone app that connects directly to a QardioArm
 
 🫘 [Buy LibreArm a coffee](https://buy.stripe.com/aFa28tafD9ZydgpeRV9EI00) — LibreArm will always remain free. Voluntary support helps its continued development and does not unlock features or priority.
 
-## Version 1.7.0 — preparing for release
+## Version 1.7.1 — preparing for release
 
-The app footer includes **🫘 Buy LibreArm a coffee**, opening an optional one-time Apple in-app purchase. Apple displays the final price in its native confirmation before you approve the purchase. It is not a subscription and unlocks no features or priority. This change is in development and is not yet released; the Stripe support link above remains available independently.
+This patch improves recovery after a failed measurement. **Retry Connection** is available even when the cuff still appears connected; check that the cuff has stopped before reconnecting. **Start Measurement** remains disabled until connection readiness is rebuilt. Reconnection clears the failed session and cached battery indication, and cancellation errors clear pending measurement work.
 
-For local purchase testing, select the `2026-10-18-coffee-testing` Xcode scheme. Its StoreKit configuration simulates a £5 consumable (`com.ptylr.LibreArm.coffee`) without charging a payment method. The normal `LibreArm` scheme uses the App Store; the live product must be configured and approved before release. Automated StoreKit tests use the local configuration in the test bundle, which is excluded from the application bundle. Debug simulator builds include the debugging entitlement required by StoreKit Test; device and Release builds retain their normal entitlements. Run the suite with simulator signing enabled:
+This patch is not yet released. It does not change measurement validation, battery thresholds or Apple Health saving rules, and does not establish the cause of reported battery fluctuations or incomplete results.
+
+## Version 1.7.0
+
+The app footer includes **🫘 Buy LibreArm a coffee**, opening an optional one-time Apple in-app purchase. Apple displays the final price in its native confirmation before you approve the purchase. It is not a subscription and unlocks no features or priority. This purchase is available in version 1.7.0; the Stripe support link above remains available independently.
+
+For local purchase testing, select the `2026-10-18-coffee-testing` Xcode scheme. Its StoreKit configuration simulates a £5 consumable (`com.ptylr.LibreArm.coffee`) without charging a payment method. The normal `LibreArm` scheme uses the App Store. The local configuration is for testing only. Automated StoreKit tests use the local configuration in the test bundle, which is excluded from the application bundle. Debug simulator builds include the debugging entitlement required by StoreKit Test; device and Release builds retain their normal entitlements. Run the suite with simulator signing enabled:
 
 ```bash
 xcodebuild -project LibreArm.xcodeproj -scheme LibreArm \
@@ -50,7 +56,7 @@ Version 1.6.0 includes:
 
 ## Screenshots
 
-Development screenshots below include the upcoming coffee purchase. The support sheet explains the optional purchase; Apple displays the price in its native confirmation.
+Screenshots below include the coffee purchase introduced in version 1.7.0. The support sheet explains the optional purchase; Apple displays the price in its native confirmation.
 
 <table>
   <tr>
@@ -74,7 +80,7 @@ Development screenshots below include the upcoming coffee purchase. The support 
   <tr>
     <td><img src="./images/screenshots/2026-10-18-result.png" width="250" alt="LibreArm displaying a 120 over 70 result and the NICE home-reading guide"/></td>
     <td><img src="./images/screenshots/2026-10-18-guidance.png" width="250" alt="LibreArm showing the NICE home-reading threshold guidance sheet"/></td>
-    <td><img src="./images/screenshots/2026-10-19-coffee.png" width="250" alt="Upcoming one-time Apple coffee purchase sheet"/></td>
+    <td><img src="./images/screenshots/2026-10-19-coffee.png" width="250" alt="One-time Apple coffee purchase sheet"/></td>
   </tr>
 </table>
 
@@ -155,6 +161,8 @@ The release pages contain the complete notes for previous versions.
 
 | Version | Released | Highlights |
 |---|---:|---|
+| [1.7.0](https://github.com/ptylr/LibreArm/releases/tag/v1.7.0) | 19 October 2026 | Optional one-time Apple coffee purchase |
+| [1.6.0](https://github.com/ptylr/LibreArm/releases/tag/v1.6.0) | 30 July 2026 | Guest measurements, Health save outcomes and modernised measurement handling |
 | [1.5.0](https://github.com/ptylr/LibreArm/releases/tag/1.5.0) | 12 January 2026 | Always-visible graph, persistent settings and improved layout |
 | [1.4.0](https://github.com/ptylr/LibreArm/releases/tag/1.4.0) | 5 January 2026 | Battery monitoring, critical-battery protection and reading validation |
 | [1.3.0](https://github.com/ptylr/LibreArm/releases/tag/1.3.0) | 20 October 2025 | Configurable delay and more reliable multi-reading sessions |

@@ -162,8 +162,14 @@ final class CoffeeStoreKitTests: XCTestCase {
         XCTAssertNotNil(coffee.price)
         await coffee.buy()
         XCTAssertEqual(coffee.state, .thankYou)
+        XCTAssertEqual(session.allTransactions().count, 1)
         await coffee.buy()
         XCTAssertEqual(coffee.state, .thankYou)
+        // StoreKit's test-server history can lag behind a completed purchase.
+        for _ in 0..<100 {
+            if session.allTransactions().count == 2 { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertEqual(session.allTransactions().count, 2)
         for await result in StoreKit.Transaction.unfinished {
             if case let .verified(transaction) = result {

@@ -226,7 +226,12 @@ struct ContentView: View {
 
     @ViewBuilder
     private var recovery: some View {
-        if !bp.isConnected {
+        if bp.canRetryConnection {
+            if bp.measurementState.requiresReconnect {
+                Text("Check that the cuff has stopped, then retry the connection before measuring again.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Button("Retry Connection") { bp.startConnect(timeout: 30) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
